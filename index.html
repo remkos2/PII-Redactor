@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PII Redactor: Private Document Anonymizer</title>
+<meta name="author" content="Remko Stas">
+<meta name="description" content="Paste or upload a document. The tool detects IBANs, email addresses, phone numbers, and credit card numbers, then redacts them locally in your browser. Nothing is uploaded.">
+<script>if(/theme=dark/i.test(location.search))document.documentElement.classList.add('dark');</script>
+<style>
+  :root{
+    color-scheme:light;
+    --bg2:#f1f4f8; --panel:#f6f8fb;
+    --line:#dce2ea; --text:#1b2430; --muted:#5b6675;
+    --accent:#2563eb; --accent2:#4f46e5; --good:#1a7f37; --bad:#cf222e;
+    --radius:14px; --shadow:0 8px 24px rgba(20,30,50,.10); --tint:rgba(37,99,235,.10);
+    /* Category colours */
+    --c-iban:#2563eb; --c-email:#4f46e5; --c-phone:#1a7f37;
+    --c-card:#ea580c; --c-name:#9333ea; --c-address:#0d9488;
+  }
+  html.dark{
+    color-scheme:dark;
+    --bg2:#0a0d13; --panel:#161b22;
+    --line:#272e3a; --text:#e8eef5; --muted:#8b97a7;
+    --accent:#3b82f6; --accent2:#6366f1; --good:#3fb950; --bad:#f85149;
+    --shadow:0 10px 30px rgba(0,0,0,.35); --tint:rgba(59,130,246,.14);
+    --c-iban:#3b82f6; --c-email:#6366f1; --c-phone:#3fb950;
+    --c-card:#f97316; --c-name:#c084fc; --c-address:#2dd4bf;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  html,body{background:transparent}
+  body{margin:0; color:var(--text); line-height:1.55;
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+
+  .wrap{max-width:760px; margin:0 auto; padding:26px 20px 48px}
+
+  /* ── Header ── */
+  header.head{display:flex; align-items:center; gap:14px; margin-bottom:6px}
+  .logo{
+    flex:none; width:46px; height:46px; border-radius:12px; display:grid; place-items:center;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    box-shadow:0 6px 20px rgba(59,130,246,.35);
+  }
+  .logo svg{width:26px; height:26px; color:#fff}
+  h1{font-size:23px; font-weight:700; margin:0; letter-spacing:-.02em}
+  .sub{color:var(--muted); font-size:14px; margin:0 0 24px}
+
+  /* ── Panels ── */
+  .panel{
+    background:var(--panel); border:1px solid var(--line);
+    border-radius:var(--radius); padding:22px; margin-bottom:18px;
+    box-shadow:var(--shadow);
+  }
+  .panel-title{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.07em;
+                color:var(--muted); margin:0 0 14px}
+
+  /* ── Category toggles ── */
+  .cat-grid{display:flex; flex-wrap:wrap; gap:8px}
+  .cat-chip{
+    display:inline-flex; align-items:center; gap:7px; padding:6px 12px;
+    border:1.5px solid var(--line); border-radius:99px; cursor:pointer;
+    font-size:13px; font-weight:500; user-select:none;
+    transition:background .15s, border-color .15s, opacity .15s;
+    background:transparent;
+  }
+  .cat-chip:hover{border-color:var(--accent)}
+  .cat-chip input{display:none}
+  .cat-dot{width:8px; height:8px; border-radius:50%; flex:none}
+  .cat-chip[data-cat="iban"]    .cat-dot{background:var(--c-iban)}
+  .cat-chip[data-cat="email"]   .cat-dot{background:var(--c-email)}
+  .cat-chip[data-cat="phone"]   .cat-dot{background:var(--c-phone)}
+  .cat-chip[data-cat="card"]    .cat-dot{background:var(--c-card)}
+  .cat-chip[data-cat="name"]    .cat-dot{background:var(--c-name)}
+  .cat-chip[data-cat="address"] .cat-dot{background:var(--c-address)}
+
+  .cat-chip.active{
+    background:var(--tint); border-color:var(--accent);
+  }
+  .cat-chip[data-cat="iban"].active   {background:rgba(37,99,235,.10);  border-color:var(--c-iban)}
+  .cat-chip[data-cat="email"].active  {background:rgba(79,70,229,.10);  border-color:var(--c-email)}
+  .cat-chip[data-cat="phone"].active  {background:rgba(26,127,55,.10);  border-color:var(--c-phone)}
+  .cat-chip[data-cat="card"].active   {background:rgba(234,88,12,.10);  border-color:var(--c-card)}
+  .cat-chip[data-cat="name"].active   {background:rgba(147,51,234,.10); border-color:var(--c-name)}
+  .cat-chip[data-cat="address"].active{background:rgba(13,148,136,.10); border-color:var(--c-address)}
+
+  /* ── Input area ── */
+  #paste-box{
+    width:100%; min-height:180px; padding:14px; border:1.5px solid var(--line);
+    border-radius:10px; background:var(--bg2); color:var(--text); font-size:14px;
+    font-family:inherit; line-height:1.55; resize:vertical; outline:none;
+    transition:border-color .15s;
+  }
+  #paste-box:focus{border-color:var(--accent)}
+  #paste-box::placeholder{color:var(--muted)}
+
+  .or-divider{text-align:center; color:var(--muted); font-size:13px; margin:12px 0}
+
+  #upload-drop{
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:6px; padding:18px; border:1.5px dashed var(--line); border-radius:10px;
+    cursor:pointer; text-align:center; transition:border-color .18s, background .18s;
+    background:transparent;
+  }
+  #upload-drop:hover,#upload-drop.hover{border-color:var(--accent); background:var(--tint)}
+  #upload-drop svg{width:22px; height:22px; color:var(--accent)}
+  #upload-drop .up-label{font-size:13.5px; font-weight:500}
+  #upload-drop .up-label b{color:var(--accent)}
+  #upload-drop .up-hint{font-size:12px; color:var(--muted)}
+  #file-input{display:none}
+
+  .action-bar{display:flex; gap:10px; margin-top:16px; flex-wrap:wrap}
+
+  /* ── Buttons ── */
+  .btn{
+    display:inline-flex; align-items:center; gap:7px;
+    padding:9px 18px; border-radius:8px; font-size:14px; font-weight:600;
+    border:1.5px solid transparent; cursor:pointer; transition:opacity .15s, background .15s;
+  }
+  .btn:disabled{opacity:.38; cursor:not-allowed}
+  .btn-primary{background:var(--accent); color:#fff; border-color:var(--accent)}
+  .btn-primary:not(:disabled):hover{opacity:.88}
+  .btn-secondary{background:transparent; color:var(--text); border-color:var(--line)}
+  .btn-secondary:not(:disabled):hover{border-color:var(--accent); color:var(--accent)}
+  .btn-ghost{background:transparent; color:var(--muted); border-color:transparent; padding:9px 12px}
+  .btn-ghost:hover{color:var(--text)}
+
+  /* ── Status line ── */
+  .status{font-size:13.5px; min-height:20px; display:flex; align-items:center; gap:8px; margin-top:12px}
+  .status:empty{display:none}
+  .status.err{color:var(--bad)}
+  .status.ok{color:var(--good)}
+  .status.work{color:var(--accent)}
+  .status::before{content:""; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none}
+  .status.work::before{animation:pulse 1s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+
+  /* ── Scanning section ── */
+  #sec-scanning{text-align:center; padding:32px 0}
+  .scan-spinner{
+    width:48px; height:48px; border:3px solid var(--line);
+    border-top-color:var(--accent); border-radius:50%;
+    animation:spin .8s linear infinite; margin:0 auto 16px;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .scan-msg{font-size:14px; color:var(--muted)}
+
+  /* ── Review section ── */
+  #review-split{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+  @media(max-width:600px){#review-split{grid-template-columns:1fr}}
+
+  #hit-list{max-height:480px; overflow-y:auto}
+  .hit-group{margin-bottom:18px}
+  .hit-group-header{
+    display:flex; align-items:center; gap:8px;
+    font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em;
+    color:var(--muted); margin-bottom:8px;
+  }
+  .hit-group-dot{width:8px; height:8px; border-radius:50%; flex:none}
+  .hit-group[data-cat="iban"]    .hit-group-dot{background:var(--c-iban)}
+  .hit-group[data-cat="email"]   .hit-group-dot{background:var(--c-email)}
+  .hit-group[data-cat="phone"]   .hit-group-dot{background:var(--c-phone)}
+  .hit-group[data-cat="card"]    .hit-group-dot{background:var(--c-card)}
+  .hit-group[data-cat="name"]    .hit-group-dot{background:var(--c-name)}
+  .hit-group[data-cat="address"] .hit-group-dot{background:var(--c-address)}
+
+  .hit-count{
+    font-size:11px; background:var(--bg2); border:1px solid var(--line);
+    padding:1px 6px; border-radius:99px; font-weight:600; color:var(--muted);
+  }
+  .hit-items{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:4px}
+  .hit-item{
+    display:flex; align-items:flex-start; gap:8px; padding:6px 8px;
+    border-radius:7px; border:1px solid var(--line); background:var(--bg2);
+    transition:opacity .15s;
+  }
+  .hit-item.deselected{opacity:.4}
+  .hit-item input[type=checkbox]{margin-top:2px; flex:none; cursor:pointer}
+  .hit-item label{font-size:13px; word-break:break-all; cursor:pointer; flex:1}
+  .hit-badge{
+    font-size:10px; padding:1px 5px; border-radius:4px;
+    background:var(--bg2); border:1px solid var(--line); color:var(--muted); flex:none;
+  }
+
+  #annotated-text{
+    border:1px solid var(--line); border-radius:10px; padding:14px;
+    background:var(--bg2); font-size:13.5px; line-height:1.7;
+    max-height:480px; overflow-y:auto; word-break:break-word; white-space:pre-wrap;
+  }
+
+  /* ── Hit highlights ── */
+  .hit-mark{border-radius:3px; padding:0 2px; cursor:pointer; transition:opacity .15s}
+  .hit-mark.deselected{opacity:.35; text-decoration:line-through}
+  .hit-mark[data-cat="iban"]   {background:rgba(37,99,235,.20)}
+  .hit-mark[data-cat="email"]  {background:rgba(79,70,229,.20)}
+  .hit-mark[data-cat="phone"]  {background:rgba(26,127,55,.20)}
+  .hit-mark[data-cat="card"]   {background:rgba(234,88,12,.20)}
+  .hit-mark[data-cat="name"]   {background:rgba(147,51,234,.20)}
+  .hit-mark[data-cat="address"]{background:rgba(13,148,136,.20)}
+  html.dark .hit-mark[data-cat="iban"]   {background:rgba(59,130,246,.25)}
+  html.dark .hit-mark[data-cat="email"]  {background:rgba(99,102,241,.25)}
+  html.dark .hit-mark[data-cat="phone"]  {background:rgba(63,185,80,.25)}
+  html.dark .hit-mark[data-cat="card"]   {background:rgba(249,115,22,.25)}
+  html.dark .hit-mark[data-cat="name"]   {background:rgba(192,132,252,.25)}
+  html.dark .hit-mark[data-cat="address"]{background:rgba(45,212,191,.25)}
+
+  /* ── Output section ── */
+  #output-box{
+    width:100%; min-height:200px; padding:14px; border:1.5px solid var(--line);
+    border-radius:10px; background:var(--bg2); color:var(--text); font-size:14px;
+    font-family:inherit; line-height:1.55; resize:vertical; outline:none;
+  }
+  #output-note{font-size:12.5px; color:var(--muted); margin:8px 0 0}
+
+  /* ── Zero-hit notice ── */
+  .no-hits{
+    text-align:center; padding:28px; color:var(--muted); font-size:14px;
+  }
+  .no-hits svg{width:32px; height:32px; margin:0 auto 10px; display:block}
+
+  /* ── State visibility ── */
+  #sec-input,#sec-scanning,#sec-review,#sec-output{display:none}
+  body.state-idle     #sec-input{display:block}
+  body.state-scanning #sec-scanning{display:block}
+  body.state-review   #sec-review{display:block}
+  body.state-redacted #sec-output{display:block}
+
+  /* Disable toggles and inputs during scan */
+  body.state-scanning .cat-chip,
+  body.state-scanning #paste-box,
+  body.state-scanning #upload-drop{pointer-events:none; opacity:.55}
+
+  /* ── Footer ── */
+  footer.foot{
+    margin-top:32px; padding-top:18px; border-top:1px solid var(--line);
+    display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
+    font-size:12px; color:var(--muted);
+  }
+  footer.foot a{color:inherit; text-decoration:none}
+  footer.foot a:hover{color:var(--text)}
+  .foot-badge{
+    display:inline-flex; align-items:center; gap:5px; padding:3px 8px;
+    border:1px solid var(--line); border-radius:99px; font-size:11px;
+  }
+  .foot-badge svg{width:11px; height:11px}
+
+  /* ── Entrance animation ── */
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .panel{animation:rise .25s ease both}
+  #sec-review .panel{animation:rise .2s ease both}
+</style>
+</head>
+<body class="state-idle">
+<div class="wrap">
+
+  <header class="head">
+    <div class="logo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="3" width="18" height="18" rx="3"/>
+        <path d="M9 9h6M9 12h4M9 15h3"/>
+        <path d="M17 16l2 2 3-3" stroke-width="2.2"/>
+      </svg>
+    </div>
+    <div>
+      <h1>PII Redactor</h1>
+    </div>
+  </header>
+  <p class="sub">Paste or upload a document. Sensitive data is detected and masked locally in your browser. Nothing is uploaded.</p>
+
+  <!-- ── IDLE: Input ── -->
+  <section id="sec-input">
+
+    <div class="panel">
+      <p class="panel-title">Categories to scan</p>
+      <div class="cat-grid" id="category-toggles">
+        <label class="cat-chip active" data-cat="iban">
+          <input type="checkbox" name="cat" value="iban" checked>
+          <span class="cat-dot"></span>IBAN
+        </label>
+        <label class="cat-chip active" data-cat="email">
+          <input type="checkbox" name="cat" value="email" checked>
+          <span class="cat-dot"></span>Email
+        </label>
+        <label class="cat-chip active" data-cat="phone">
+          <input type="checkbox" name="cat" value="phone" checked>
+          <span class="cat-dot"></span>Phone
+        </label>
+        <label class="cat-chip active" data-cat="card">
+          <input type="checkbox" name="cat" value="card" checked>
+          <span class="cat-dot"></span>Credit card
+        </label>
+      </div>
+    </div>
+
+    <div class="panel">
+      <textarea id="paste-box" placeholder="Paste your document text here…" spellcheck="false"></textarea>
+
+      <div class="or-divider">or</div>
+
+      <label id="upload-drop" for="file-input">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+          <polyline points="17 8 12 3 7 8"/>
+          <line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        <span class="up-label"><b>Click to upload</b> or drag a file here</span>
+        <span class="up-hint">.txt files only</span>
+        <input type="file" id="file-input" accept=".txt,text/plain">
+      </label>
+
+      <div class="action-bar">
+        <button id="btn-scan" class="btn btn-primary" disabled>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+          </svg>
+          Scan for PII
+        </button>
+      </div>
+
+      <div class="status" id="input-status"></div>
+    </div>
+
+  </section>
+
+  <!-- ── SCANNING ── -->
+  <section id="sec-scanning">
+    <div class="panel">
+      <div class="scan-spinner"></div>
+      <div class="scan-msg" id="scan-msg">Scanning document…</div>
+    </div>
+  </section>
+
+  <!-- ── REVIEW ── -->
+  <section id="sec-review">
+    <div class="panel">
+      <p class="panel-title">Review detected items. Uncheck any false positives.</p>
+      <div id="review-split">
+        <div id="hit-list"></div>
+        <div id="annotated-text"></div>
+      </div>
+      <div class="status" id="review-status" style="margin-top:12px"></div>
+
+      <div class="action-bar" style="margin-top:18px">
+        <button id="btn-redact" class="btn btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+          </svg>
+          Redact selected
+        </button>
+        <button id="btn-back" class="btn btn-secondary">Start over</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── OUTPUT ── -->
+  <section id="sec-output">
+    <div class="panel">
+      <p class="panel-title">Redacted document</p>
+      <textarea id="output-box" readonly spellcheck="false"></textarea>
+      <div class="action-bar">
+        <button id="btn-download" class="btn btn-primary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+            <polyline points="7 10 12 15 17 10"/>
+            <line x1="12" y1="15" x2="12" y2="3"/>
+          </svg>
+          Download .txt
+        </button>
+        <button id="btn-copy" class="btn btn-secondary">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="9" y="9" width="13" height="13" rx="2"/>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+          </svg>
+          Copy to clipboard
+        </button>
+        <button id="btn-restart" class="btn btn-ghost">Redact another document</button>
+      </div>
+      <p id="output-note"></p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <span>Made by <a href="https://www.linkedin.com/in/remkostas" target="_blank" rel="noopener">Remko Stas</a> &middot; Runs entirely in your browser</span>
+    <span class="foot-badge">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+      </svg>
+      v0.7.0
+    </span>
+  </footer>
+
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
