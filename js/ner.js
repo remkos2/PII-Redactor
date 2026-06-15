@@ -81,10 +81,10 @@ function aggregateBIO(rawEntities) {
   return spans;
 }
 
+const CAT_MAP = { PER: 'name', LOC: 'address' };
+
 function entityToHit(entity, charOffset, text, hitIndex) {
-  const cat = entity.entity_group === 'PER' ? 'name'
-            : entity.entity_group === 'LOC' ? 'address'
-            : null;
+  const cat = CAT_MAP[entity.entity_group] ?? null;
   if (!cat) return null;
 
   let start = charOffset + entity.start;

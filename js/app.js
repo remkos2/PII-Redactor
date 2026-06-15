@@ -9,6 +9,7 @@ const state = {
   rawText: '',
   hits: [],
   redactedText: '',
+  output: null,
 };
 
 // ── DOM refs ─────────────────────────────────────────────────────────────────
@@ -44,9 +45,7 @@ function setStatus(el, msg, cls = '') {
 }
 
 function getFilename() {
-  const d = new Date();
-  const pad = n => String(n).padStart(2, '0');
-  return `redacted-${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}.txt`;
+  return `redacted-${new Date().toISOString().slice(0, 10)}.txt`;
 }
 
 // ── Category toggle chips ────────────────────────────────────────────────────
@@ -108,7 +107,7 @@ btnScan.addEventListener('click', async () => {
 
   state.rawText = text;
   state.hits = [];
-  setStatus(inputStatus, '', '');
+  setStatus(inputStatus, '');
   setState('scanning');
 
   try {
@@ -130,7 +129,7 @@ btnScan.addEventListener('click', async () => {
     if (nerWarning) {
       setStatus(reviewStatus, nerWarning, 'err');
     } else {
-      setStatus(reviewStatus, '', '');
+      setStatus(reviewStatus, '');
     }
 
   } catch (err) {
@@ -142,14 +141,8 @@ btnScan.addEventListener('click', async () => {
 
 // Merge pattern and NER hits, avoiding exact duplicates by range
 function mergeHits(patternHits, nerHits) {
-  const all = [...patternHits];
-  for (const nh of nerHits) {
-    const overlaps = patternHits.some(ph =>
-      ph.start < nh.end && nh.start < ph.end
-    );
-    if (!overlaps) all.push(nh);
-  }
-  return all;
+  const noOverlap = nh => !patternHits.some(ph => ph.start < nh.end && nh.start < ph.end);
+  return [...patternHits, ...nerHits.filter(noOverlap)];
 }
 
 // ── Redact ────────────────────────────────────────────────────────────────────
@@ -162,7 +155,7 @@ btnRedact.addEventListener('click', () => {
   outputNote.textContent = '';
 
   setState('redacted');
-  prepareOutput(state.redactedText, getFilename(), outputNote);
+  state.output = prepareOutput(state.redactedText, getFilename(), outputNote);
 });
 
 // ── Back / restart ────────────────────────────────────────────────────────────
@@ -173,24 +166,24 @@ function reset() {
   state.rawText = '';
   state.hits = [];
   state.redactedText = '';
+  state.output = null;
   pasteBox.value = '';
   outputBox.value = '';
   outputNote.textContent = '';
-  setStatus(inputStatus, '', '');
-  setStatus(reviewStatus, '', '');
+  setStatus(inputStatus, '');
+  setStatus(reviewStatus, '');
   updateScanButton();
   setState('idle');
 }
 
 // ── Download / Copy ───────────────────────────────────────────────────────────
 btnDownload.addEventListener('click', () => {
-  const { download } = prepareOutput(state.redactedText, getFilename(), outputNote);
-  download();
+  state.output?.download();
 });
 
 btnCopy.addEventListener('click', async () => {
-  const { copyToClipboard } = prepareOutput(state.redactedText, getFilename(), outputNote);
-  const ok = await copyToClipboard();
+  if (!state.output) return;
+  const ok = await state.output.copyToClipboard();
   if (ok) {
     const orig = btnCopy.textContent;
     btnCopy.textContent = 'Copied!';

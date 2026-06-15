@@ -26,8 +26,7 @@ let _hits = {};
  */
 export function render(hits, rawText, { hitList, annotatedText }) {
   // Build internal registry
-  _hits = {};
-  for (const h of hits) _hits[h.id] = h;
+  _hits = Object.fromEntries(hits.map(h => [h.id, h]));
 
   if (hits.length === 0) {
     hitList.innerHTML = buildNoHitsHTML();
@@ -146,19 +145,15 @@ function buildAnnotatedHTML(hits, rawText) {
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 
-function esc(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
-}
-
 function escHtml(str) {
   return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function esc(str) {
+  return escHtml(str).replace(/"/g, '&quot;');
 }
 
 function truncate(str, max) {

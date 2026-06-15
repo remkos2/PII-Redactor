@@ -89,7 +89,6 @@ function detectEmails(text) {
 // ── Phone ─────────────────────────────────────────────────────────────────────
 function detectPhones(text) {
   const hits = [];
-  let idx = 0;
 
   // Pattern 1: international format starting with + country code
   const re1 = /(?:\+\d{1,3}[\s\-.]?)(?:\(\d{1,4}\)[\s\-.]?)?\d[\d\s\-.()/]{6,18}\d/g;
@@ -100,7 +99,7 @@ function detectPhones(text) {
     if (digits < 7 || digits > 15) continue;
     if (/^\+?[\d\s]{16,}$/.test(raw.trim()) && digits === 16) continue;
     hits.push({
-      id: `phone-${idx++}`, category: 'phone', text: raw,
+      id: `phone-${hits.length}`, category: 'phone', text: raw,
       start: m.index, end: m.index + raw.length,
       confidence: digits >= 9 ? 'high' : 'medium', selected: true,
     });
@@ -113,7 +112,7 @@ function detectPhones(text) {
     const digits = (raw.match(/\d/g) || []).length;
     if (digits < 7 || digits > 12) continue;
     hits.push({
-      id: `phone-${idx++}`, category: 'phone', text: raw,
+      id: `phone-${hits.length}`, category: 'phone', text: raw,
       start: m.index, end: m.index + raw.length,
       confidence: 'medium', selected: true,
     });
